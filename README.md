@@ -8,70 +8,28 @@
 
 ## Architecture
 
-```
-                              AWS Account
-                                   |
-                                   v
-                         +-------------------+
-                         |        VPC        |
-                         |    10.0.0.0/16    |
-                         +-------------------+
-                                   |
-                    +--------------+--------------+
-                    |                             |
-                    v                             v
-             +-------------+               +-------------+
-             |   Public    |               |   Private   |
-             |   Subnets   |               |   Subnets   |
-             |    AZ-a/b   |               |    AZ-a/b   |
-             +-------------+               +-------------+
-                    |                             |
-                    |                       +-------------+
-                    +---------------------->| NAT Gateway |
-                                            +-------------+
-                                                   |
-                                                   v
-                                         +-------------------+
-                                         |    EKS Cluster    |
-                                         |                   |
-                                         |  Control Plane    |
-                                         |        +          |
-                                         |  Managed Nodes    |
-                                         +---------+---------+
-                                                   |
-                                      +------------+------------+
-                                      |            |            |
-                                      v            v            v
-                                  kube-proxy     CoreDNS      VPC CNI
-```
+![AWS EKS Terraform Architecture](./images/architecture.svg)
 
-### Terraform module structure
 
-```
-                         +----------------------+
-                         |      Root Module      |
-                         |                      |
-                         |      main.tf         |
-                         +----------+-----------+
-                                    |
-                       +------------+------------+
-                       |                         |
-                       v                         v
-                +-------------+           +-------------+
-                | VPC Module  |           | EKS Module |
-                |             |           |             |
-                | VPC         |           | EKS Cluster |
-                | Subnets     |           | Node Group  |
-                | Routing     |           | IAM Roles   |
-                | NAT         |           | Add-ons     |
-                +-------------+           +-------------+
-```
+## Key Concepts, Design Decisions & Architecture Highlights
 
-## Repository Structure
+- **VPC Module (`./modules/vpc`)**: This module defines the Virtual Private Cloud (VPC) network, including public and private subnets, an Internet Gateway, NAT Gateways for egress traffic from private subnets, and associated route tables and routing configurations in multi-az (high availability).
+- **EKS Module (`./modules/eks`)**: This module provisions the EKS cluster itself. It handles the creation of IAM roles for the cluster and nodes, the EKS cluster control plane, a managed node group, and essential EKS add-ons like `vpc-cni`, `coredns`, and `kube-proxy`.
+- **Root Module (`main.tf`, `variables.tf`, `outputs.tf`)**: This is the entry point for the Terraform configuration. It orchestrates the deployment by calling the `vpc` and `eks` modules, passing necessary variables and exposing outputs such as the cluster name and endpoint.
+- **Application Deployment (`k8s/`)**: This directory contains Kubernetes manifests (`deployment.yaml` and `service.yaml`) for deploying a sample application. The `service.yaml` defines a `LoadBalancer` type service (dynamic ingress), which triggers AWS to provision an Elastic Load Balancer.
+
+
+<details>
+<summary>Repository Structure and Modules Responsibilities</summary>
+
+
+### Repository Structure
 
 ```bash
-# tree -v --dirsfirst
+tree -v --dirsfirst
 .
+├── images
+│   └── architecture.svg
 ├── k8s
 │   ├── deployment.yaml
 │   └── service.yaml
@@ -91,7 +49,7 @@
 ├── terraform.tfvars.sample
 └── variables.tf
 
-5 directories, 14 files
+5 directories, 15 files
 ```
 
 ### Module responsibilities
@@ -115,23 +73,22 @@
 
 This separation keeps networking and Kubernetes infrastructure independently organized.
 
-## Prerequisites
+</details>
 
-The following tools are required:
+## Tech Stack
 
-- AWS CLI
-- Terraform
-- kubectl
-- AWS credentials with permissions to provision the required infrastructure
+* Terraform
+* AWS Provider (hashicorp/aws)
+* Kubernetes (via kubectl)
 
 Verify AWS authentication:
-
 ```
 aws sts get-caller-identity
 ```
 
-Format and initialize Terraform:
+## Quick Start
 
+Format and initialize Terraform:
 ```
 terraform fmt -recursive
 terraform init
@@ -155,13 +112,17 @@ View Terraform outputs:
 terraform output
 ```
 
+![Terraform Outputs](./images/terraform-outputs.png)
+
 List resources currently tracked by Terraform:
 
 ```
 terraform state list
 ```
 
-  ## Configure kubectl
+![Terraform State List](./images/terraform-state-list.png)
+
+## Configure kubectl
 
 After the EKS cluster has been created, configure the local kubeconfig:
 
@@ -224,11 +185,11 @@ Check the Kubernetes Services:
 kubectl get svc
 ```
 
-## Verify the Application
+## API Reference (Verify the Application)
 
 Once the application pod is running and the external load balancer is available, test the application using its external endpoint.
 
-### Inventory endpoint
+### Inventory API endpoint
 
 ```
 curl http://<load-balancer-endpoint>/inventory
@@ -247,7 +208,7 @@ Example response:
 ]
 ```
 
-### Health endpoint
+### Health API endpoint
 
 ```
 curl http://<load-balancer-endpoint>/actuator/health
